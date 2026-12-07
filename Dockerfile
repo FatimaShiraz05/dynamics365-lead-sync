@@ -2,9 +2,9 @@
 FROM python:3.12-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-RUN pip install --no-cache-dir "requests>=2.31" && useradd --create-home --uid 10001 sync
+RUN pip install --no-cache-dir "requests>=2.31" && useradd --create-home --uid 10001 leadsync
 COPY leadsync/ leadsync/
-USER sync
+USER leadsync
 ENTRYPOINT ["python", "-m", "leadsync.sync"]
 CMD ["--help"]
 
@@ -15,6 +15,6 @@ RUN pip install --no-cache-dir "pytest>=8"
 COPY pytest.ini mock_dataverse.py run_demo.py ./
 COPY tests/ tests/
 COPY sample/ sample/
-RUN mkdir output && chown sync output
-USER sync
+RUN mkdir output && chown leadsync output
+USER leadsync
 RUN python -m pytest -q
