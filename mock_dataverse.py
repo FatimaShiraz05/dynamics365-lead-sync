@@ -17,13 +17,13 @@ SECRET = "demo-secret"
 
 
 class FakeDataverse:
-    def __init__(self):
+    def __init__(self, host="127.0.0.1", port=0):
         self.leads = {}
         self.tokens = set()
         self.fail_next = []     # e.g. [429, 500] -> next two API calls get those codes
         self.log = []           # (method, path) of every API call
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.server = ThreadingHTTPServer((host, port), self._handler())
+        self.url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{self.server.server_port}"
         self.token_url = self.url + "/token"
 
     def add_lead(self, **fields):

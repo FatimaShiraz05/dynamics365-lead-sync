@@ -1,0 +1,37 @@
+# TEST ONLY: the fake Dataverse API inside the cluster, so the CronJob can be run end to end without a real CRM.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-crm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fake-crm
+  template:
+    metadata:
+      labels:
+        app: fake-crm
+    spec:
+      containers:
+        - name: fake-crm
+          image: leadsync:test
+          imagePullPolicy: IfNotPresent
+          command: ["python", "k8s/test/serve_fake_crm.py", "8080"]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-crm
+spec:
+  selector:
+    app: fake-crm
+  ports:
+    - port: 8080
+      targetPort: 8080

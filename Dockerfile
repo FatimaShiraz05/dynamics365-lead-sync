@@ -14,6 +14,7 @@ USER root
 RUN pip install --no-cache-dir "pytest>=8"
 COPY pytest.ini mock_dataverse.py run_demo.py ./
 COPY tests/ tests/
+COPY k8s/test/ k8s/test/
 COPY sample/ sample/
 RUN mkdir output && chown leadsync output
 USER leadsync

@@ -1,0 +1,63 @@
+# Runs the lead sync every weekday at 9:00 Malaysia time.
+# Needs: the image (build it from the Dockerfile and push it to your registry, then change "image" below),
+#        a Secret "leadsync-settings" (see secret.example.yaml) and a ConfigMap "leadsync-input" with enquiries.csv:
+#   kubectl create configmap leadsync-input --from-file=enquiries.csv=path/to/enquiries.csv
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: leadsync
+  labels:
+    app: leadsync
+spec:
+  schedule: "0 9 * * 1-5"
+  timeZone: "Asia/Kuala_Lumpur"
+  concurrencyPolicy: Forbid          # never two syncs at the same time
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: leadsync
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: leadsync
+              image: leadsync:latest
+              imagePullPolicy: IfNotPresent
+              args: ["/data/enquiries.csv", "--report", "/tmp/sync-report.csv"]
+              envFrom:
+                - secretRef:
+                    name: leadsync-settings
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: input
+                  mountPath: /data
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: input
+              configMap:
+                name: leadsync-input
+            - name: tmp
+              emptyDir: {}

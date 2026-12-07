@@ -1,0 +1,76 @@
+name: Kubernetes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create a Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: leadsync
+
+      - name: Build the images and load them into the cluster
+        run: |
+          docker build --target app -t leadsync:latest .
+          docker build --target test -t leadsync:test .
+          kind load docker-image leadsync:latest leadsync:test --name leadsync
+
+      - name: Start the fake Dataverse API in the cluster (test only)
+        run: |
+          kubectl apply -f k8s/test/fake-crm.yaml
+          kubectl rollout status deployment/fake-crm --timeout=120s
+
+      - name: Settings and input file (demo values for the fake API, not real secrets)
+        run: |
+          kubectl create secret generic leadsync-settings \
+            --from-literal=DATAVERSE_URL=http://fake-crm:8080 \
+            --from-literal=TOKEN_URL=http://fake-crm:8080/token \
+            --from-literal=TENANT_ID=demo \
+            --from-literal=CLIENT_ID=demo-client \
+            --from-literal=CLIENT_SECRET=demo-secret
+          kubectl create configmap leadsync-input --from-file=enquiries.csv=sample/enquiries-2026-11.csv
+
+      - name: Apply the CronJob exactly as shipped
+        run: |
+          kubectl apply -f k8s/cronjob.yaml
+          kubectl get cronjob leadsync -o wide
+
+      - name: Run 1 - empty CRM, expect 5 created and 4 skipped
+        run: |
+          kubectl create job sync-1 --from=cronjob/leadsync
+          kubectl wait --for=condition=complete job/sync-1 --timeout=120s
+          kubectl logs job/sync-1 | tee run1.txt
+          grep -q "^created: 5, skipped: 4\." run1.txt
+
+      - name: Run 2 - same file again, expect nothing created twice
+        run: |
+          kubectl create job sync-2 --from=cronjob/leadsync
+          kubectl wait --for=condition=complete job/sync-2 --timeout=120s
+          kubectl logs job/sync-2 | tee run2.txt
+          grep -q "^skipped: 4, unchanged: 5\." run2.txt
+
+      - name: Run 3 - wrong secret, expect the Job to fail
+        run: |
+          kubectl patch secret leadsync-settings --type merge -p '{"stringData":{"CLIENT_SECRET":"wrong"}}'
+          kubectl create job sync-3 --from=cronjob/leadsync
+          kubectl wait --for=condition=failed job/sync-3 --timeout=180s
+          kubectl logs job/sync-3 --tail=5 | tee run3.txt
+          grep -q "Sign-in failed (HTTP 401)" run3.txt
+
+      - name: Show the cluster state if something failed
+        if: failure()
+        run: |
+          kubectl get all
+          kubectl describe jobs
+          kubectl get events --sort-by=.lastTimestamp | tail -40
+          kubectl logs deployment/fake-crm --tail=20 || true
