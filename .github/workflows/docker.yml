@@ -1,0 +1,44 @@
+name: Docker
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the test image (runs the pytest tests inside Docker)
+        run: docker build --target test -t leadsync:test .
+
+      - name: Run the demo inside Docker against the fake Dataverse API
+        run: |
+          docker run --rm --entrypoint python leadsync:test run_demo.py | tee demo.txt
+          # Hand-checked answer for sample/enquiries-2026-11.csv: 3 created, 1 updated, 1 unchanged, 4 skipped
+          test "$(grep -cE '^line +[0-9]+ +created ' demo.txt)" = 3
+          test "$(grep -cE '^line +[0-9]+ +updated ' demo.txt)" = 1
+          test "$(grep -cE '^line +[0-9]+ +unchanged ' demo.txt)" = 1
+          test "$(grep -cE '^line +[0-9]+ +skipped ' demo.txt)" = 4
+          grep -q "Leads in the CRM: 2 before, 5 after" demo.txt
+
+      - name: Build the app image
+        run: docker build --target app -t leadsync:latest .
+
+      - name: Dry run with the app image (no connection, sample file mounted read-only)
+        run: |
+          docker run --rm -v "$PWD/sample:/data:ro" leadsync:latest /data/enquiries-2026-11.csv --dry-run --report /tmp/report.csv | tee dry.txt
+          grep -q "ready: 5, skipped: 4" dry.txt
+
+      - name: The app image refuses to sync without settings
+        run: |
+          if docker run --rm -v "$PWD/sample:/data:ro" leadsync:latest /data/enquiries-2026-11.csv > nosettings.txt 2>&1; then
+            echo "expected a failure without settings"; exit 1
+          fi
+          cat nosettings.txt
+          grep -q "Missing settings" nosettings.txt
