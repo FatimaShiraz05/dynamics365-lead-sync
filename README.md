@@ -1,5 +1,7 @@
 # Website enquiries to Dynamics 365 leads
 
+[![Docker](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml)
+
 A Python tool for a small business in Malaysia that gets enquiries from its website contact form (exported as CSV)
 and uses **Microsoft Dynamics 365 Sales** as its CRM. It cleans each enquiry and creates or updates a **lead**
 through the **Dataverse Web API**, so nobody has to type enquiries into the CRM by hand.
@@ -41,6 +43,25 @@ Check a file without connecting to anything:
 python -m leadsync.sync sample/enquiries-2026-11.csv --dry-run
 ```
 Result: `ready: 5, skipped: 4.`
+
+## Run it in Docker
+The `Dockerfile` has two stages:
+- `app`: Python 3.12 slim, only `requests` and the `leadsync` package, runs as a non-root user. Settings are passed
+  at run time and are never stored in the image.
+- `test`: the same image plus pytest, the fake Dataverse API and the demo. Building it runs the tests.
+
+```
+docker build --target app -t leadsync .
+docker run --rm -v "$PWD/sample:/data:ro" leadsync /data/enquiries-2026-11.csv --dry-run --report /tmp/report.csv
+docker run --rm --env-file .env -v "$PWD/sample:/data:ro" leadsync /data/enquiries-2026-11.csv --report /tmp/report.csv
+```
+`.env` holds `DATAVERSE_URL`, `TENANT_ID`, `CLIENT_ID` and `CLIENT_SECRET` and is in `.gitignore`.
+
+**Checked on GitHub Actions** (`.github/workflows/docker.yml`, runs on every push): the test image builds and the
+24 tests pass inside Docker; the demo inside Docker gives the hand-checked result (3 created, 1 updated,
+1 unchanged, 4 skipped, 2 leads before and 5 after); the app image's dry run gives `ready: 5, skipped: 4`; and the
+app image refuses to sync when the settings are missing. Docker was not run on the author's own laptop (8 GB RAM),
+only on GitHub's Linux runners.
 
 ## Use it with a real Dynamics 365
 1. In Microsoft Entra ID, register an app and create a client secret.
