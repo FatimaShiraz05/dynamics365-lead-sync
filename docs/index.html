@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead sync demo: website enquiries to Dynamics 365</title>
+<meta name="description" content="Animated replay of a tested run: website enquiries cleaned and synced into a CRM, packaged with Docker and scheduled with Kubernetes. Fictional data.">
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1d2733; --muted:#5d6b7a; --line:#e3e8ef;
+    --blue:#2463eb; --blue-soft:#e8efff; --green:#15803d; --green-soft:#e7f6ec;
+    --amber:#a16207; --amber-soft:#fdf3dc; --red:#b42318; --red-soft:#fdecea; --gray-soft:#eef1f5;
+    --radius:14px; --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 14px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+  main{max-width:1120px;margin:0 auto;padding:28px 20px 48px}
+  header h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}
+  header p{margin:0;color:var(--muted)}
+  .note{display:inline-block;margin-top:10px;background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:3px 12px;font-size:13px}
+  .controls{display:flex;gap:10px;align-items:center;margin:22px 0 16px;flex-wrap:wrap}
+  button{font:inherit;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;font-weight:600}
+  .primary{background:var(--blue);color:#fff}
+  .primary:hover{filter:brightness(1.08)}
+  .secondary{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+  button:disabled{opacity:.5;cursor:default}
+  .status{color:var(--muted);font-size:14px}
+
+  .pipeline{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .stage{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;position:relative;border:2px solid transparent;transition:border-color .3s,transform .3s}
+  .stage.active{border-color:var(--blue);transform:translateY(-2px)}
+  .stage.done{border-color:var(--green)}
+  .stage .num{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .stage h3{margin:2px 0 4px;font-size:16px}
+  .stage p{margin:0;color:var(--muted);font-size:13px}
+  .stage .tick{position:absolute;top:12px;right:12px;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:13px;opacity:0;transform:scale(.4);transition:all .3s}
+  .stage.done .tick{opacity:1;transform:scale(1)}
+  .stage::after{content:"";position:absolute;left:14px;right:14px;bottom:8px;height:3px;border-radius:3px;background:var(--gray-soft)}
+  .stage .bar{position:absolute;left:14px;bottom:8px;height:3px;border-radius:3px;background:var(--blue);width:0;z-index:1}
+  .stage.active .bar{animation:fill 1.1s linear forwards}
+  .stage.done .bar{width:calc(100% - 28px);background:var(--green)}
+  @keyframes fill{to{width:calc(100% - 28px)}}
+
+  .grid{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
+  .grid>*{min-width:0}
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+  .card h2{font-size:16px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+  .card h2 small{font-weight:400;color:var(--muted);font-size:13px}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody tr{opacity:0;transform:translateX(-10px);transition:opacity .35s,transform .35s,background .4s}
+  tbody tr.show{opacity:1;transform:none}
+  tbody tr.scan{background:var(--blue-soft)}
+  .email{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;word-break:break-all}
+  .pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap;opacity:0;transform:scale(.6);transition:all .3s}
+  .pill.show{opacity:1;transform:none}
+  .created{background:var(--green-soft);color:var(--green)}
+  .updated{background:var(--amber-soft);color:var(--amber)}
+  .unchanged{background:var(--gray-soft);color:var(--muted)}
+  .skipped{background:var(--red-soft);color:var(--red)}
+  .ready{background:var(--blue-soft);color:var(--blue)}
+  .why{color:var(--muted);font-size:12.5px;display:block;margin-top:2px;opacity:0;transition:opacity .4s}
+  .why.show{opacity:1}
+
+  .counters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+  .counter{border-radius:12px;padding:10px;text-align:center}
+  .counter b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+  .counter span{font-size:12px;font-weight:600}
+  .counter.created{color:var(--green)} .counter.updated{color:var(--amber)}
+  .counter.unchanged{color:var(--muted)} .counter.skipped{color:var(--red)}
+  .bump{animation:bump .35s}
+  @keyframes bump{50%{transform:scale(1.12)}}
+
+  .crm{display:flex;flex-direction:column;gap:6px;min-height:200px}
+  .lead{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;animation:drop .45s ease-out}
+  .lead .who{font-weight:600}
+  .lead .co{color:var(--muted);font-size:12px}
+  .lead.flash{animation:flash 1s}
+  @keyframes drop{from{opacity:0;transform:translateY(-14px) scale(.97)}to{opacity:1;transform:none}}
+  @keyframes flash{0%,100%{background:#fff}30%{background:var(--amber-soft)}}
+  .crm-head{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-bottom:6px}
+
+  .k8s{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+  .pod{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:4px 10px;background:var(--gray-soft);font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#98a2b3}
+  .pod.running .dot{background:var(--blue);animation:pulse 1s infinite}
+  .pod.ok .dot{background:var(--green)}
+  @keyframes pulse{50%{opacity:.3}}
+
+  .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+  .check h3{margin:0 0 6px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .check h3::before{content:"✓";display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--green);color:#fff;font-size:12px}
+  .check ul{margin:0;padding-left:18px;color:var(--muted);font-size:13px}
+  footer{margin-top:22px;color:var(--muted);font-size:13px}
+  footer a{color:var(--blue)}
+
+  @media (max-width:860px){
+    .pipeline{grid-template-columns:repeat(2,1fr)} .grid,.checks{grid-template-columns:1fr}
+  }
+  @media (max-width:520px){
+    main{padding:18px 12px 36px} header h1{font-size:21px}
+    th:nth-child(2),td:nth-child(2){display:none}
+    .pipeline{grid-template-columns:1fr 1fr;gap:8px} .stage{padding:10px} .stage p{display:none}
+    .counters{grid-template-columns:repeat(2,1fr)} .counter b{font-size:22px}
+    .lead{flex-direction:column;align-items:flex-start}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Website enquiries → Dynamics 365 leads</h1>
+    <p>A Python sync job, packaged with Docker and scheduled with Kubernetes. Press play to watch one run.</p>
+    <span class="note">Replay of a real tested run · all names and emails are fictional · the CRM here is a fake Dataverse API</span>
+  </header>
+
+  <div class="controls">
+    <button class="primary" id="play">▶ Play the sync</button>
+    <button class="secondary" id="again" disabled>↻ Run it again (same file)</button>
+    <button class="secondary" id="reset">Reset</button>
+    <span class="status" id="status">Ready. The CRM already has 2 leads.</span>
+  </div>
+
+  <section class="pipeline" aria-label="Steps">
+    <div class="stage" id="s1"><span class="tick">✓</span><div class="num">Step 1</div><h3>Read CSV</h3><p>9 website enquiries from November</p><div class="bar"></div></div>
+    <div class="stage" id="s2"><span class="tick">✓</span><div class="num">Step 2</div><h3>Clean &amp; check</h3><p>Email, Malaysian mobile, date, duplicates</p><div class="bar"></div></div>
+    <div class="stage" id="s3"><span class="tick">✓</span><div class="num">Step 3</div><h3>Kubernetes Job</h3><p>CronJob, weekdays 9:00 Malaysia time</p><div class="bar"></div></div>
+    <div class="stage" id="s4"><span class="tick">✓</span><div class="num">Step 4</div><h3>Sync to CRM</h3><p>Create new leads, update changed ones</p><div class="bar"></div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>Enquiries file <small>sample/enquiries-2026-11.csv</small></h2>
+      <table>
+        <thead><tr><th>Line</th><th>Name</th><th>Email</th><th>Result</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>CRM leads <small>fake Dataverse API</small></h2>
+      <div class="counters">
+        <div class="counter created"><b id="c-created">0</b><span>created</span></div>
+        <div class="counter updated"><b id="c-updated">0</b><span>updated</span></div>
+        <div class="counter unchanged"><b id="c-unchanged">0</b><span>unchanged</span></div>
+        <div class="counter skipped"><b id="c-skipped">0</b><span>skipped</span></div>
+      </div>
+      <div class="crm-head"><span>Leads in the CRM</span><span id="crm-count">2</span></div>
+      <div class="crm" id="crm"></div>
+      <div class="k8s">
+        <span class="pod" id="cron"><span class="dot"></span>cronjob/leadsync · 0 9 * * 1-5</span>
+        <span class="pod" id="pod"><span class="dot"></span>job: waiting</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="checks">
+    <div class="card check"><h3>CI</h3><ul>
+      <li>Ruff lint: no findings</li>
+      <li>24 tests pass on Python 3.11, 3.12, 3.13</li>
+      <li>Code coverage 93% (must stay ≥ 90%)</li></ul></div>
+    <div class="card check"><h3>Docker</h3><ul>
+      <li>Tests and demo run inside the image</li>
+      <li>Non-root user, settings only at run time</li>
+      <li>Trivy scan: no fixable HIGH or CRITICAL issues</li></ul></div>
+    <div class="card check"><h3>Kubernetes</h3><ul>
+      <li>Real cluster (kind) on every push</li>
+      <li>Run 1: 5 created · Run 2: nothing created twice</li>
+      <li>Wrong secret: the Job fails with 401</li></ul></div>
+  </section>
+
+  <footer>
+    Code, tests and the workflows behind these checks:
+    <a href="https://github.com/FatimaShiraz05/dynamics365-lead-sync">github.com/FatimaShiraz05/dynamics365-lead-sync</a>.
+    Not yet run against a real Dynamics 365 environment.
+  </footer>
+</main>
+
+<script>
+// The results below are copied from the real run of the code (run_demo.py), not made up for the page.
+const START = [
+  {name:"Aina Rahman", email:"aina.rahman@example.com", co:"Aina Trading Example"},
+  {name:"Priya Nair", email:"priya.nair@example.org", co:"Old Company Example"},
+];
+const ROWS = [
+  {line:2, name:"Aina Rahman", email:"aina.rahman@example.com", r:"updated", why:"Changed: companyname", co:"Kedai Aina Example"},
+  {line:3, name:"Daniel Wong", email:"daniel.wong@example.com", r:"created", why:"New lead", co:"Wong Workshop Example"},
+  {line:4, name:"Priya Nair", email:"PRIYA.NAIR@example.org", r:"unchanged", why:"Already up to date"},
+  {line:5, name:"Siti Example", email:"not-an-email", r:"skipped", why:"Email is missing or not valid."},
+  {line:6, name:"Daniel Wong", email:"daniel.wong@example.com", r:"skipped", why:"Same email as line 3"},
+  {line:7, name:"Hafiz Example", email:"hafiz@example.com", r:"skipped", why:"Phone is not a Malaysian mobile number"},
+  {line:8, name:"Mei Ling Tan", email:"meiling@example.com", r:"skipped", why:"Submitted date must be YYYY-MM-DD"},
+  {line:9, name:"Kumar", email:"kumar@example.com", r:"created", why:"New lead", co:"Kumar Mini Market Example"},
+  {line:10, name:"O'Brien Lee", email:"o'brien.lee@example.com", r:"created", why:"New lead", co:"Lee Cafe Example"},
+];
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(r => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms));
+let token = 0, crm = [];
+
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function drawRows(){
+  $("rows").innerHTML = ROWS.map(r => `<tr id="r${r.line}"><td>${r.line}</td><td>${esc(r.name)}</td>
+    <td class="email">${esc(r.email)}</td><td><span class="pill"></span><span class="why"></span></td></tr>`).join("");
+}
+function addLead(l, flash){
+  const el = document.createElement("div");
+  el.className = "lead"; el.dataset.email = l.email;
+  el.innerHTML = `<div><div class="who">${esc(l.name)}</div><div class="co">${esc(l.co)}</div></div><span class="email">${esc(l.email)}</span>`;
+  $("crm").appendChild(el); crm.push(l); $("crm-count").textContent = crm.length;
+  if (flash) el.classList.add("flash");
+}
+function bump(kind){
+  const b = $("c-"+kind); b.textContent = +b.textContent + 1;
+  b.parentElement.classList.remove("bump"); void b.offsetWidth; b.parentElement.classList.add("bump");
+}
+function setPod(cls, text){ $("pod").className = "pod " + cls; $("pod").lastChild.textContent = text; }
+function stage(n, state){ const s = $("s"+n); s.classList.remove("active","done"); if (state) s.classList.add(state); }
+
+function reset(){
+  token++; crm = [];
+  drawRows(); $("crm").innerHTML = "";
+  START.forEach(l => addLead(l, false));
+  ["created","updated","unchanged","skipped"].forEach(k => $("c-"+k).textContent = 0);
+  [1,2,3,4].forEach(n => stage(n, null));
+  setPod("", "job: waiting"); $("cron").className = "pod";
+  $("play").disabled = false; $("again").disabled = true;
+  $("status").textContent = "Ready. The CRM already has 2 leads.";
+}
+
+async function run(second){
+  const my = ++token;
+  $("play").disabled = true; $("again").disabled = true;
+  ["created","updated","unchanged","skipped"].forEach(k => $("c-"+k).textContent = 0);
+  if (second){ drawRows(); [1,2,3,4].forEach(n => stage(n, null)); }
+  const alive = () => my === token;
+
+  $("status").textContent = "Reading the CSV file…"; stage(1, "active");
+  for (const r of ROWS){ await wait(90); if (!alive()) return; $("r"+r.line).classList.add("show"); }
+  await wait(500); stage(1, "done");
+
+  $("status").textContent = "Checking every row…"; stage(2, "active");
+  for (const r of ROWS){
+    if (!alive()) return;
+    const tr = $("r"+r.line); tr.classList.add("scan"); await wait(170);
+    const ok = r.r !== "skipped";
+    const pill = tr.querySelector(".pill"), why = tr.querySelector(".why");
+    pill.className = "pill " + (ok ? "ready" : "skipped"); pill.textContent = ok ? "valid" : "skipped";
+    why.textContent = ok ? "" : r.why;
+    requestAnimationFrame(() => { pill.classList.add("show"); why.classList.add("show"); });
+    if (!ok) bump("skipped");
+    tr.classList.remove("scan");
+  }
+  await wait(300); stage(2, "done");
+
+  $("status").textContent = "Kubernetes starts the Job from the CronJob…"; stage(3, "active");
+  $("cron").className = "pod ok"; setPod("running", "job/sync-" + (second ? 2 : 1) + ": running");
+  await wait(1100); if (!alive()) return; stage(3, "done");
+
+  $("status").textContent = "Sending valid leads to the CRM…"; stage(4, "active");
+  for (const r of ROWS.filter(x => x.r !== "skipped")){
+    if (!alive()) return;
+    const tr = $("r"+r.line); tr.classList.add("scan"); await wait(420);
+    const result = second ? "unchanged" : r.r;
+    const pill = tr.querySelector(".pill"), why = tr.querySelector(".why");
+    pill.className = "pill show " + result; pill.textContent = result;
+    why.textContent = second ? "Already up to date" : r.why; why.classList.add("show");
+    bump(result);
+    if (result === "created") addLead(r, false);
+    if (result === "updated"){
+      const el = [...$("crm").children].find(e => e.dataset.email === r.email);
+      if (el){ el.querySelector(".co").textContent = r.co; el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+    }
+    tr.classList.remove("scan");
+  }
+  await wait(300); stage(4, "done");
+  setPod("ok", "job/sync-" + (second ? 2 : 1) + ": completed");
+  $("status").textContent = second
+    ? "Done: 5 unchanged, 4 skipped. Nothing was created twice."
+    : "Done: 3 created, 1 updated, 1 unchanged, 4 skipped. The CRM went from 2 to 5 leads.";
+  $("again").disabled = second; $("play").disabled = true;
+}
+
+$("play").onclick = () => run(false);
+$("again").onclick = () => run(true);
+$("reset").onclick = reset;
+reset();
+</script>
+</body>
+</html>

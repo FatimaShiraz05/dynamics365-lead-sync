@@ -1,6 +1,8 @@
 # Website enquiries to Dynamics 365 leads
 
-[![Docker](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml) [![Kubernetes](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml)
+[![CI](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/ci.yml) [![Docker](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml) [![Kubernetes](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml)
+
+**Animated demo:** [fatimashiraz05.github.io/dynamics365-lead-sync](https://fatimashiraz05.github.io/dynamics365-lead-sync/) (a replay of a real tested run, fictional data)
 
 A Python tool for a small business in Malaysia that gets enquiries from its website contact form (exported as CSV)
 and uses **Microsoft Dynamics 365 Sales** as its CRM. It cleans each enquiry and creates or updates a **lead**
@@ -43,6 +45,14 @@ Check a file without connecting to anything:
 python -m leadsync.sync sample/enquiries-2026-11.csv --dry-run
 ```
 Result: `ready: 5, skipped: 4.`
+
+## Quality checks on every push
+| Check | What it does | Result |
+|---|---|---|
+| CI | Ruff lint; 24 tests on Python 3.11, 3.12 and 3.13; coverage must stay at 90% or more | no lint findings, 93% coverage |
+| Docker | tests and demo inside the image; Trivy scan of the app image | no fixable HIGH or CRITICAL issues (after adding Debian security updates to the image) |
+| Kubernetes | the shipped CronJob on a kind cluster, 3 runs | 5 created, then nothing created twice, wrong secret fails |
+| Dependabot | weekly update pull requests for pip, the Docker base image and the Actions | opens PRs; they are reviewed by hand, not merged automatically |
 
 ## Run it in Docker
 The `Dockerfile` has two stages:
