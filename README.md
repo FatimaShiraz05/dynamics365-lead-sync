@@ -1,6 +1,6 @@
 # Website enquiries to Dynamics 365 leads
 
-[![Docker](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml)
+[![Docker](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/docker.yml) [![Kubernetes](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml/badge.svg)](https://github.com/FatimaShiraz05/dynamics365-lead-sync/actions/workflows/kubernetes.yml)
 
 A Python tool for a small business in Malaysia that gets enquiries from its website contact form (exported as CSV)
 and uses **Microsoft Dynamics 365 Sales** as its CRM. It cleans each enquiry and creates or updates a **lead**
@@ -62,6 +62,33 @@ docker run --rm --env-file .env -v "$PWD/sample:/data:ro" leadsync /data/enquiri
 1 unchanged, 4 skipped, 2 leads before and 5 after); the app image's dry run gives `ready: 5, skipped: 4`; and the
 app image refuses to sync when the settings are missing. Docker was not run on the author's own laptop (8 GB RAM),
 only on GitHub's Linux runners.
+
+## Run it on Kubernetes
+`k8s/cronjob.yaml` runs the sync as a **CronJob** every weekday at 9:00 Malaysia time (`timeZone: Asia/Kuala_Lumpur`).
+Never two runs at once (`concurrencyPolicy: Forbid`), 2 retries, 10-minute limit, non-root user, read-only file system,
+small CPU and memory limits. Settings come from a Secret, the CSV from a ConfigMap:
+
+```
+kubectl create secret generic leadsync-settings --from-env-file=.env
+kubectl create configmap leadsync-input --from-file=enquiries.csv=sample/enquiries-2026-11.csv
+kubectl apply -f k8s/cronjob.yaml
+kubectl create job sync-now --from=cronjob/leadsync     # run it once now
+kubectl logs job/sync-now
+```
+Build the image from the `Dockerfile`, push it to your registry and change `image:` in `k8s/cronjob.yaml` first.
+`k8s/secret.example.yaml` shows the Secret's keys (example values only).
+
+**Checked on GitHub Actions** (`.github/workflows/kubernetes.yml`, every push): a real Kubernetes cluster is created
+with kind, the fake Dataverse API runs in it as a Deployment (`k8s/test/`, test only), and the shipped CronJob is
+applied unchanged and run three times:
+| Run | Situation | Result in the Job log |
+|---|---|---|
+| 1 | empty CRM | `created: 5, skipped: 4` |
+| 2 | same file again | `skipped: 4, unchanged: 5` (nothing created twice) |
+| 3 | wrong client secret | Job fails: `Sign-in failed (HTTP 401)` |
+
+Not tested on a managed cloud cluster (AKS, EKS, GKE) or against a real Dynamics 365. The input file in a ConfigMap
+suits small files (under 1 MB); a bigger setup would read the CSV from storage such as Azure Blob or SharePoint.
 
 ## Use it with a real Dynamics 365
 1. In Microsoft Entra ID, register an app and create a client secret.
