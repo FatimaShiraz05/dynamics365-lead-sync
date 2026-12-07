@@ -1,0 +1,75 @@
+# Website enquiries to Dynamics 365 leads
+
+A Python tool for a small business in Malaysia that gets enquiries from its website contact form (exported as CSV)
+and uses **Microsoft Dynamics 365 Sales** as its CRM. It cleans each enquiry and creates or updates a **lead**
+through the **Dataverse Web API**, so nobody has to type enquiries into the CRM by hand.
+
+**All data here is fictional.** Names are made up, emails use the reserved `example.com` / `example.org` domains,
+and the phone numbers are invented.
+
+![Report from the demo](screenshots/report.jpg)
+
+## What it does
+1. Reads the CSV (columns: `submitted, name, email, phone, company, interest, message`).
+2. Cleans every row:
+   - email must be valid and is stored in lower case
+   - phone must be a Malaysian mobile number and is stored as `+601...` (`012-345 6789` -> `+60123456789`)
+   - submitted date must be a real date written `YYYY-MM-DD`
+   - the same email twice in one file: the first row is used, the next is skipped
+3. For each clean enquiry it searches Dynamics for a lead with the same email:
+   - none: **creates** a lead (first name, last name, email, mobile, company, subject, description, lead source = Web)
+   - found and something is different: **updates** only the changed fields (an empty cell never blanks a field in the CRM)
+   - found and nothing is different: leaves it alone
+4. Writes `sync-report.csv`: one line per enquiry with what happened and why.
+
+Running the same file twice creates nothing new. Problems with the connection are handled:
+`429 Too Many Requests` and `5xx` errors are retried (waiting the `Retry-After` time Dataverse sends),
+an expired token is renewed once, and a wrong secret stops the run before any data is sent.
+
+## Try it (no Microsoft account needed)
+```
+pip install -r requirements.txt
+python run_demo.py
+```
+The demo starts `mock_dataverse.py`, a small **fake** Dataverse API on your own computer, with two leads already in it,
+then syncs `sample/enquiries-2026-11.csv` into it and writes `output/report.html`.
+
+Demo result: 9 enquiries -> 3 created, 1 updated (company name changed), 1 unchanged, 4 skipped with a reason.
+
+Check a file without connecting to anything:
+```
+python -m leadsync.sync sample/enquiries-2026-11.csv --dry-run
+```
+Result: `ready: 5, skipped: 4.`
+
+## Use it with a real Dynamics 365
+1. In Microsoft Entra ID, register an app and create a client secret.
+2. In the Power Platform admin center, add that app as an **application user** in your environment with a security role
+   that can read, create and write leads.
+3. Set these environment variables (never put them in the code, the CSV or Git):
+   `DATAVERSE_URL` (like `https://yourorg.crm5.dynamics.com`), `TENANT_ID`, `CLIENT_ID`, `CLIENT_SECRET`
+4. `python -m leadsync.sync enquiries.csv`
+
+## Tests
+```
+python -m pytest
+```
+24 tests passed (Python 3.12). Expected results were worked out by hand. They cover: Malaysian phone formats
+(10 cases, including landlines and Singapore numbers that must be refused), name splitting, empty and broken files,
+Excel encodings, the dry run line by line, the exact lead fields, the full sync against the fake API, a second run that
+changes nothing, an apostrophe in an email (OData quoting), retry after 429 and 500, giving up after 3 retries,
+a wrong secret, an expired token, and the error message Dataverse gives for an unknown field.
+
+## Files
+- `leadsync/clean.py`: reading and cleaning, no network
+- `leadsync/dataverse.py`: the Dataverse Web API client (OAuth 2.0 client credentials, OData query, create, update, retries)
+- `leadsync/sync.py`: the command line tool
+- `mock_dataverse.py`: the fake API used by the tests and the demo
+
+## Limits
+- **Not yet run against a real Dynamics 365 environment.** It was tested only against `mock_dataverse.py`,
+  which copies the parts of the Dataverse Web API this tool uses. Field names follow the standard lead table;
+  a customised CRM may need changes.
+- Matches leads by email only. It does not check contacts or accounts, and it does not merge duplicates already in the CRM.
+- One request per lead (no `$batch`), which is fine for hundreds of enquiries a day, not for very large imports.
+- Mobile numbers only; landlines are refused on purpose.
