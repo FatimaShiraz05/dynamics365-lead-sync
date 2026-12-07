@@ -1,5 +1,5 @@
 # Small image that runs the lead sync. Settings come from environment variables at run time (never baked in).
-FROM python:3.12-slim AS app
+FROM python:3.15-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 # Security fixes for the Debian packages in the base image (found by the Trivy scan), then the one dependency.
