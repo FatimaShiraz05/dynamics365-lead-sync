@@ -2,7 +2,8 @@
 FROM python:3.12-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-RUN pip install --no-cache-dir "requests>=2.31" && useradd --create-home --uid 10001 leadsync
+# Security fixes for the Debian packages in the base image (found by the Trivy scan), then the one dependency.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*     && pip install --no-cache-dir "requests>=2.31" && useradd --create-home --uid 10001 leadsync
 COPY leadsync/ leadsync/
 USER leadsync
 ENTRYPOINT ["python", "-m", "leadsync.sync"]
