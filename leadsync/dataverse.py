@@ -52,7 +52,7 @@ class Dataverse:
             if r.status_code >= 400:
                 try:
                     msg = r.json()["error"]["message"]
-                except Exception:
+                except (ValueError, KeyError, TypeError):
                     msg = r.text[:200]
                 raise DataverseError(f"HTTP {r.status_code}: {msg}")
             return r

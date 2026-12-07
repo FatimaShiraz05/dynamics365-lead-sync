@@ -32,7 +32,7 @@ class FakeDataverse:
         return lead_id
 
     def by_email(self, email):
-        return next((l for l in self.leads.values() if l.get("emailaddress1") == email), None)
+        return next((lead for lead in self.leads.values() if lead.get("emailaddress1") == email), None)
 
     def __enter__(self):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -87,13 +87,16 @@ class FakeDataverse:
                 path = urlparse(self.path).path
                 if path == "/token":
                     form = parse_qs(self._body().decode())
-                    if form.get("client_secret", [""])[0] != SECRET or form.get("grant_type", [""])[0] != "client_credentials":
+                    bad_secret = form.get("client_secret", [""])[0] != SECRET
+                    if bad_secret or form.get("grant_type", [""])[0] != "client_credentials":
                         return self._send(401, {"error": "invalid_client"})
                     token = uuid.uuid4().hex
                     fake.tokens.add(token)
                     return self._send(200, {"access_token": token, "token_type": "Bearer", "expires_in": 3599})
                 if path != "/api/data/v9.2/leads" or not self._api_ok():
-                    return None if path == "/api/data/v9.2/leads" else self._send(404, {"error": {"message": "Not found"}})
+                    if path == "/api/data/v9.2/leads":
+                        return None
+                    return self._send(404, {"error": {"message": "Not found"}})
                 fields = json.loads(self._body() or b"{}")
                 if not self._check_fields(fields):
                     return None
@@ -126,7 +129,8 @@ class FakeDataverse:
                     return self._send(400, {"error": {"message": "Unsupported filter in the fake server."}})
                 email = m.group(1).replace("''", "'")
                 select = q.get("$select", [""])[0].split(",")
-                found = [{k: l.get(k) for k in select} for l in fake.leads.values() if l.get("emailaddress1") == email]
+                matches = [lead for lead in fake.leads.values() if lead.get("emailaddress1") == email]
+                found = [{k: lead.get(k) for k in select} for lead in matches]
                 self._send(200, {"value": found[: int(q.get("$top", ["50"])[0])]})
 
         return Handler

@@ -77,11 +77,11 @@ def test_dry_run_on_sample():
 
 def test_lead_fields():
     leads, _ = clean.to_leads(clean.read_csv(SAMPLE)[0])
-    kumar = next(l for l in leads if l["email"] == "kumar@example.com")["fields"]
+    kumar = next(lead for lead in leads if lead["email"] == "kumar@example.com")["fields"]
     assert kumar == {"firstname": "", "lastname": "Kumar", "emailaddress1": "kumar@example.com",
                      "companyname": "Kumar Mini Market Example", "subject": "Website enquiry: general",
                      "description": "Need help with my sales sheet.", "leadsourcecode": 8}  # no phone given
-    daniel = next(l for l in leads if l["email"] == "daniel.wong@example.com")["fields"]
+    daniel = next(lead for lead in leads if lead["email"] == "daniel.wong@example.com")["fields"]
     assert daniel["mobilephone"] == "+601100002002" and daniel["firstname"] == "Daniel"
 
 
@@ -124,7 +124,7 @@ def test_gives_up_after_retries(fake):
 
 
 def test_wrong_secret_stops_at_once(fake):
-    report, err = sync(SAMPLE, client(fake, secret="wrong"))
+    _report, err = sync(SAMPLE, client(fake, secret="wrong"))
     assert err.startswith("Sign-in failed (HTTP 401)")
     assert fake.log == []  # no API call was made
     assert len(fake.leads) == 2

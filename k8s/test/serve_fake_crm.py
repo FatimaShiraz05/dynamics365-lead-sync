@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from mock_dataverse import FakeDataverse  # noqa: E402
+from mock_dataverse import FakeDataverse
 
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 with FakeDataverse(host="0.0.0.0", port=port) as fake:

@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP", "BLE", "RUF"]
+
+[lint.per-file-ignores]
+# HTML template and long test data lines
+"run_demo.py" = ["E501"]
+"tests/*" = ["E501"]

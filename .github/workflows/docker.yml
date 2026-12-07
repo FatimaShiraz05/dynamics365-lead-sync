@@ -30,6 +30,10 @@ jobs:
       - name: Build the app image
         run: docker build --target app -t leadsync:latest .
 
+      - name: Security scan of the app image (Trivy, fails on fixable HIGH or CRITICAL issues)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image             --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress leadsync:latest
+
       - name: Dry run with the app image (no connection, sample file mounted read-only)
         run: |
           docker run --rm -v "$PWD/sample:/data:ro" leadsync:latest /data/enquiries-2026-11.csv --dry-run --report /tmp/report.csv | tee dry.txt

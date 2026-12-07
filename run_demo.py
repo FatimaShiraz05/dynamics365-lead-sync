@@ -34,14 +34,14 @@ def main():
         for r in report:
             print(f"line {r['line']:>2}  {r['action']:<9}  {r['email']:<28}  {r['detail']}")
         print(f"\nLeads in the CRM: {before} before, {len(fake.leads)} after. API calls: {len(fake.log)}.")
-        leads = sorted(fake.leads.values(), key=lambda l: l["emailaddress1"])
+        leads = sorted(fake.leads.values(), key=lambda lead: lead["emailaddress1"])
 
     esc = html.escape
     rows = "".join(f"<tr class='{esc(r['action'])}'><td>{r['line']}</td><td>{esc(r['action'])}</td>"
                    f"<td>{esc(r['email'])}</td><td>{esc(r['detail'])}</td></tr>" for r in report)
-    crm = "".join(f"<tr><td>{esc((l.get('firstname') or '') + ' ' + (l.get('lastname') or ''))}</td>"
-                  f"<td>{esc(l['emailaddress1'])}</td><td>{esc(l.get('mobilephone') or '')}</td>"
-                  f"<td>{esc(l.get('companyname') or '')}</td><td>{esc(l.get('subject') or '')}</td></tr>" for l in leads)
+    crm = "".join(f"<tr><td>{esc((lead.get('firstname') or '') + ' ' + (lead.get('lastname') or ''))}</td>"
+                  f"<td>{esc(lead['emailaddress1'])}</td><td>{esc(lead.get('mobilephone') or '')}</td>"
+                  f"<td>{esc(lead.get('companyname') or '')}</td><td>{esc(lead.get('subject') or '')}</td></tr>" for lead in leads)
     page = f"""<!doctype html><meta charset="utf-8"><title>Lead sync report</title>
 <style>body{{font:14px "Segoe UI",system-ui,sans-serif;margin:24px;color:#20262e;max-width:1000px}}h1{{font-size:20px;margin:0 0 4px}}
 .k{{display:flex;gap:10px;margin:14px 0}}.k div{{border-left:4px solid #2f6f9f;background:#f2f6f9;padding:8px 14px}}.k b{{display:block;font-size:20px}}
